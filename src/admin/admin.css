@@ -728,3 +728,23 @@
 .usr-check { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 999px; font-size: 13px; color: var(--ink-2); cursor: pointer; user-select: none; }
 .usr-check input { accent-color: var(--red-2); margin: 0; }
 .usr-check--on { border-color: var(--red-2); color: var(--ink); background: rgba(229, 38, 43, .12); }
+
+/* Ranking de personajes */
+.com-grid--solo { margin-bottom: 16px; }
+.com-rank-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.com-rank-head .adm-h2 { margin: 0; }
+.com-rank { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.com-rank-row { display: grid; grid-template-columns: 28px 44px minmax(140px, 220px) minmax(0, 1fr) 90px; grid-template-areas: 'num img nombre barra val' 'num img nombre extra extra'; align-items: center; gap: 2px 12px; }
+.com-rank-row .rank-num { grid-area: num; }
+.com-rank-img { grid-area: img; width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: #000; border: 1px solid var(--line-2); }
+.com-rank-nombre { grid-area: nombre; display: flex; flex-direction: column; min-width: 0; }
+.com-rank-nombre strong { font-family: var(--display); font-size: 16px; font-weight: 500; color: var(--ink); }
+.com-rank-nombre em { font-style: normal; font-size: 12px; color: var(--muted); }
+.com-rank-row .rank-track { grid-area: barra; }
+.com-rank-row .rank-bar { transition: width .6s cubic-bezier(.22, 1, .36, 1); }
+.com-rank-val { grid-area: val; text-align: right; font-family: var(--display); font-size: 18px; color: var(--ink); }
+.com-rank-extra { grid-area: extra; font-size: 12px; color: var(--muted); }
+@media (max-width: 640px) {
+  .com-rank-row { grid-template-columns: 24px 36px minmax(0, 1fr) auto; grid-template-areas: 'num img nombre val' 'num img barra barra' 'num img extra extra'; }
+  .com-rank-img { width: 36px; height: 36px; }
+}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { MUNICIPIOS } from '../data'
+import { MUNICIPIOS, PERSONAJES } from '../data'
 import { Btn, Icon, Tabs } from '../components/ui'
 import { RankBars } from '../components/Charts'
 
@@ -62,6 +62,49 @@ const exportarCsv = (filas, periodo) => {
   URL.revokeObjectURL(a.href)
 }
 
+const METRICAS = [
+  { id: 'vistas', label: 'Vistas' },
+  { id: 'likes', label: 'Me gusta' },
+  { id: 'comentarios', label: 'Comentarios' },
+]
+const num = n => n.toLocaleString('es-MX')
+
+// Ranking de personajes según sus videos de YouTube (totales acumulados)
+function RankingPersonajes({ datos, error }) {
+  const [metrica, setMetrica] = useState('vistas')
+  const filas = [...(datos || [])].sort((a, b) => b[metrica] - a[metrica] || b.vistas - a.vistas)
+  const max = Math.max(1, ...filas.map(f => f[metrica]))
+  return (
+    <section className="adm-panel com-full">
+      <div className="com-rank-head">
+        <h2 className="adm-h2"><Icon name="users" size={18} /> Personajes más seguidos en YouTube</h2>
+        <span className="com-no-print"><Tabs id="commetrica" small items={METRICAS} value={metrica} onChange={setMetrica} /></span>
+      </div>
+      <p className="adm-stats">Suma de todos los videos de cada personaje (notas con link de YouTube), desde su publicación.</p>
+      {error ? <p className="adm-error">{error}</p> : !datos ? <p className="adm-muted">Consultando YouTube…</p> : (
+        <ol className="com-rank">
+          {filas.map((f, i) => {
+            const p = PERSONAJES[f.personaje]
+            return (
+              <li key={f.personaje} className="com-rank-row">
+                <span className={`rank-num${i < 3 ? ' rank-num--top' : ''}`}>{i + 1}</span>
+                {p?.img ? <img className="com-rank-img" src={p.img} alt="" style={{ objectPosition: p.pos || 'center top' }} /> : <span className="com-rank-img" />}
+                <span className="com-rank-nombre">
+                  <strong>{p?.name || f.personaje}</strong>
+                  <em>{f.videos} {f.videos === 1 ? 'video' : 'videos'}</em>
+                </span>
+                <span className="rank-track"><span className="rank-bar" style={{ width: `${(f[metrica] / max) * 100}%` }} /></span>
+                <span className="com-rank-val">{num(f[metrica])}</span>
+                <span className="com-rank-extra">{num(f.vistas)} vistas · {num(f.likes)} me gusta · {num(f.comentarios)} coment.</span>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+    </section>
+  )
+}
+
 export default function ComentariosModule() {
   const [todos, setTodos] = useState(null)
   const [error, setError] = useState('')
@@ -71,6 +114,13 @@ export default function ComentariosModule() {
   const [periodo, setPeriodo] = useState('30')
   const [red, setRed] = useState('todas')
   const [texto, setTexto] = useState('')
+  const [personajes, setPersonajes] = useState(null)
+  const [errorPersonajes, setErrorPersonajes] = useState('')
+
+  const cargarPersonajes = useCallback(() => {
+    api({ accion: 'personajes' }).then(r => setPersonajes(r.personajes)).catch(e => setErrorPersonajes(e.message))
+  }, [])
+  useEffect(() => { cargarPersonajes() }, [cargarPersonajes])
 
   const cargar = useCallback(async () => {
     const { data, error } = await supabase.from('comentarios').select('*').order('fecha', { ascending: false }).limit(10000)
@@ -93,6 +143,7 @@ export default function ComentariosModule() {
       const partes = Object.entries(r.redes).map(([k, v]) => `${nombreRed(k)}: ${v.comentarios} comentarios`)
       setAviso(`Actualizado · ${partes.join(' · ')}${r.errores.length ? ` · con errores: ${r.errores.join(' · ')}` : ''}`)
       await cargar()
+      cargarPersonajes()
     } catch (e) {
       setAviso(e.message)
     }
@@ -204,6 +255,8 @@ export default function ComentariosModule() {
             <div className="cal-stat"><strong>{reporte.publicaciones}</strong> publicaciones comentadas</div>
             <div className="cal-stat"><strong>{reporte.respuestasNuestras}</strong> respuestas nuestras</div>
           </div>
+
+          {(red === 'todas' || red === 'youtube') && <div className="com-grid com-grid--solo"><RankingPersonajes datos={personajes} error={errorPersonajes} /></div>}
 
           {reporte.total === 0 ? (
             <section className="adm-panel"><p className="adm-muted">No hay comentarios en este periodo. Prueba con más días.</p></section>

@@ -2,6 +2,7 @@
 // guarda en la tabla comentarios. Solo responde a administradores.
 //
 // POST /api/comentarios { accion: 'sincronizar' }  → actualiza todas las redes conectadas
+// POST /api/comentarios { accion: 'personajes' }   → ranking de personajes en YouTube
 //
 // Variables del servidor (nunca en la página):
 //   SUPABASE_SERVICE_ROLE_KEY, YOUTUBE_API_KEY, YOUTUBE_CANAL (opcional, @usuario del canal)
@@ -23,6 +24,45 @@ const yt = async (ruta, params) => {
   const json = await r.json()
   if (json.error) throw new Error(`YouTube: ${json.error.message}`)
   return json
+}
+
+const leerJson = async req => {
+  if (req.body && typeof req.body === 'object') return req.body
+  let raw = ''
+  for await (const chunk of req) raw += chunk
+  try { return JSON.parse(raw || '{}') } catch { return {} }
+}
+
+// Igual que youtubeId de src/data.js
+const youtubeId = url => (url || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/)|studio\.youtube\.com\/video\/)([\w-]{11})/)?.[1]
+
+// Ranking de personajes: suma vistas, me gusta y comentarios de los videos de YouTube
+// ligados a sus notas (video_url, video_movil_url o link_url de la tabla noticias)
+export async function personajesYoutube(db) {
+  const { data: notas, error } = await db.from('noticias').select('personaje, video_url, video_movil_url, link_url')
+  if (error) throw new Error(error.message)
+  const dueno = new Map() // id de video → personaje
+  for (const n of notas) {
+    for (const u of [n.video_url, n.video_movil_url, n.link_url]) {
+      const id = youtubeId(u)
+      if (id && !dueno.has(id)) dueno.set(id, n.personaje)
+    }
+  }
+  const ids = [...dueno.keys()]
+  const porPersonaje = new Map()
+  for (let i = 0; i < ids.length; i += 50) {
+    const r = await yt('videos', { part: 'statistics', id: ids.slice(i, i + 50).join(',') })
+    for (const v of r.items) {
+      const clave = dueno.get(v.id)
+      const p = porPersonaje.get(clave) || { personaje: clave, videos: 0, vistas: 0, likes: 0, comentarios: 0 }
+      p.videos++
+      p.vistas += Number(v.statistics.viewCount || 0)
+      p.likes += Number(v.statistics.likeCount || 0)
+      p.comentarios += Number(v.statistics.commentCount || 0)
+      porPersonaje.set(clave, p)
+    }
+  }
+  return [...porPersonaje.values()].sort((a, b) => b.vistas - a.vistas)
 }
 
 // Todos los comentarios del canal (hilos + respuestas) con el título de cada video
@@ -88,6 +128,13 @@ export default async function handler(req, res) {
   if (!esAdmin && !miembro?.modulos?.includes('comentarios')) return responder(res, 403, { mensaje: 'No tienes permiso para el módulo Comentarios.' })
 
   if (req.method !== 'POST') return responder(res, 405, { mensaje: 'Método no permitido.' })
+
+  const body = await leerJson(req)
+  if (body.accion === 'personajes') {
+    if (!process.env.YOUTUBE_API_KEY) return responder(res, 500, { mensaje: 'Falta YOUTUBE_API_KEY en el servidor.' })
+    try { return responder(res, 200, { personajes: await personajesYoutube(db) }) }
+    catch (e) { return responder(res, 500, { mensaje: e.message }) }
+  }
 
   const resultado = { redes: {}, errores: [] }
   if (process.env.YOUTUBE_API_KEY) {
