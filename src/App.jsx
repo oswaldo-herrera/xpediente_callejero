@@ -925,6 +925,17 @@ export function Denuncia() {
       listos.length ? '' : null,
       form.anonimo ? '_Denuncia anónima._' : `*Nombre / contacto:* ${form.nombre}`,
     ].filter(l => l !== null).join('\n')
+    // Registro para contar las denuncias en el panel. No se espera la respuesta:
+    // WhatsApp debe abrirse en el mismo clic o el navegador lo bloquea.
+    supabase?.from('denuncias').insert({
+      municipio: form.municipio,
+      tipo: form.tipo,
+      descripcion: form.desc.slice(0, 5000),
+      ubicacion: form.coords || null,
+      anonimo: form.anonimo,
+      contacto: form.anonimo ? null : form.nombre.slice(0, 200) || null,
+      archivos: listos.map(a => a.url),
+    }).then(({ error }) => { if (error) console.warn('No se registró la denuncia:', error.message) })
     // Sin número configurado, WhatsApp deja elegir a quién enviarlo
     const to = WHATSAPP_NUMBER.replace(/\D/g, '')
     window.open(`https://wa.me/${to}?text=${encodeURIComponent(text)}`, '_blank', 'noopener')
@@ -1126,7 +1137,7 @@ const WA_PATH = 'M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2
 
 function WhatsAppFab() {
   // Sin número configurado, WhatsApp deja elegir a quién enviar el mensaje
-  const to = WHATSAPP_NUMBER.replace(/D/g, '')
+  const to = WHATSAPP_NUMBER.replace(/\D/g, '')
   const text = 'Hola Xpediente Callejero, quiero compartir información.'
   return (
     <motion.a
@@ -1198,7 +1209,7 @@ export default function App() {
         </main>
         <Footer onGo={goToCat} />
       </div>
-      {/* Botón flotante de WhatsApp oculto por el momento: <WhatsAppFab /> */}
+      <WhatsAppFab />
       <TeaserIntro src={TEASER_VIDEO} closable={TEASER_CLOSABLE} onDone={() => setTeaserDone(true)} />
       {POPUP_ACTIVO && <WelcomeVideo src={ultimoVideo.url} vertical={ultimoVideo.vertical} ready={teaserDone && !antesDelLanzamiento()} />}
       <LaunchGate />

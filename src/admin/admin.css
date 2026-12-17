@@ -748,3 +748,11 @@
   .com-rank-row { grid-template-columns: 24px 36px minmax(0, 1fr) auto; grid-template-areas: 'num img nombre val' 'num img barra barra' 'num img extra extra'; }
   .com-rank-img { width: 36px; height: 36px; }
 }
+
+/* ── Denuncias ─────────────────────────────────────────────────────────────── */
+.den-row { padding: 14px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255,255,255,.02); }
+.den-row-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.den-row-head .mon-meta .state { margin-left: 4px; }
+.den-row-head select { min-width: 190px; }
+.den-row a { color: var(--ink-2); }
+.den-row .nrow-actions { margin-top: 10px; }

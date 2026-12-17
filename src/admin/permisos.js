@@ -7,6 +7,7 @@ export const MODULOS_PERMISOS = [
   { id: 'videos', label: 'Videos' },
   { id: 'expedientes', label: 'Expedientes' },
   { id: 'calendario', label: 'Calendario' },
+  { id: 'denuncias', label: 'Denuncias' },
 ]
 
 // Lo que recibe un periodista nuevo si no se marca otra cosa
