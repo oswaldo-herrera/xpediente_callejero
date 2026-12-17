@@ -84,7 +84,7 @@ function DetallePauta({ pauta, onBorrar }) {
       {d && (
         <>
           <div className="cal-stats pau-stats">
-            <div className="cal-stat"><strong>{num(c.reproducciones)}</strong> reproducciones</div>
+            {c.reproducciones != null && <div className="cal-stat"><strong>{num(c.reproducciones)}</strong> reproducciones</div>}
             {c.promedio != null && <div className="cal-stat"><strong>{segundos(c.promedio)}</strong> tiempo promedio visto</div>}
             <div className="cal-stat"><strong>{num(c.reacciones)}</strong> {pauta.red === 'youtube' ? 'me gusta' : 'reacciones'}</div>
             <div className="cal-stat"><strong>{num(c.comentarios)}</strong> comentarios</div>
@@ -131,6 +131,7 @@ function DetallePauta({ pauta, onBorrar }) {
 
             <section className={`adm-panel${reacciones.length ? '' : ' com-full'}`}>
               <h2 className="adm-h2"><Icon name="quote" size={18} /> Comentarios ({d.comentarios.length})</h2>
+              {pauta.red === 'facebook' && <p className="adm-stats">Solo de Facebook. Si la publicación también salió en Instagram, esos comentarios aún no se incluyen.</p>}
               {enAnuncio > 0 && (
                 <p className="adm-p com-aviso">
                   {enAnuncio} {enAnuncio === 1 ? 'comentario se hizo' : 'comentarios se hicieron'} sobre el anuncio. Facebook los guarda en el

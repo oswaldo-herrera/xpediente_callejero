@@ -61,11 +61,12 @@ export async function facebookId(url, intento = 0) {
   const post = url.match(/[?&]content_id=(\d{8,})/)?.[1] || url.match(/\/posts\/(\d{8,})/)?.[1] || url.match(/[?&]story_fbid=(\d{8,})/)?.[1]
   if (post) {
     const p = await fb(`${pagina}_${post}`, { fields: 'attachments{target,media_type}' })
-    const id = p.attachments?.data?.[0]?.target?.id
-    if (id) return id
+    const a = p.attachments?.data?.[0]
+    // Si es video se siguen sus métricas de video; si es foto o texto, la publicación
+    return a?.target?.id && /video/.test(a.media_type || '') ? a.target.id : `${pagina}_${post}`
   }
   // Links cortos (facebook.com/share/…, fb.watch/…): se sigue la redirección
-  if (intento === 0 && /facebook\.com\/share\/|fb\.watch\//.test(url)) {
+  if (intento === 0 && /facebook\.com\/share\/|fb\.watch\/|fb\.me\//.test(url)) {
     const r = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0' } }).catch(() => null)
     if (r?.url && r.url !== url) return facebookId(r.url, 1)
   }
@@ -75,25 +76,67 @@ export async function facebookId(url, intento = 0) {
 // ─── Facebook ────────────────────────────────────────────────────────────────
 
 async function infoFacebook(id) {
-  const v = await fb(id, { fields: 'id,description,title,created_time,permalink_url,picture,length' })
+  const v = await fb(id, { fields: 'id,description,title,created_time,permalink_url,picture,length,post_id' })
   return {
-    titulo: titulo(v.title || v.description),
+    // El campo title suele traer el nombre del archivo subido; el texto de la publicación es mejor
+    titulo: titulo(v.description || (/\.(mp4|mov|m4v|avi|webm)$/i.test(v.title || '') ? '' : v.title)),
     imagen: v.picture || null,
     publicado: v.created_time,
     url: v.permalink_url ? new URL(v.permalink_url, 'https://www.facebook.com').href : `https://www.facebook.com/reel/${id}`,
     duracion: v.length || null,
     texto: v.description || '',
+    postId: v.post_id ? `${process.env.FACEBOOK_PAGE_ID}_${v.post_id}` : null,
   }
 }
 
 const enMinusculas = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k.toLowerCase(), v]))
 
+// Publicación con foto o solo texto (id con forma página_publicación)
+const TIPOS = ['like', 'love', 'haha', 'wow', 'sad', 'angry', 'care']
+const NOMBRE_TIPO = { sad: 'sorry', angry: 'anger' }
+const esPublicacion = id => id.includes('_')
+
+async function infoPublicacion(id) {
+  const p = await fb(id, { fields: 'message,created_time,permalink_url,full_picture' })
+  return { titulo: titulo(p.message), imagen: p.full_picture || null, publicado: p.created_time, url: p.permalink_url, texto: p.message || '' }
+}
+
+async function datosPublicacion(id) {
+  const campos = ['shares', 'reactions.summary(true).limit(0)', ...TIPOS.map(t => `reactions.type(${t.toUpperCase()}).summary(true).limit(0).as(r_${t})`)]
+  const [info, p, coms] = await Promise.all([
+    infoPublicacion(id),
+    fb(id, { fields: campos.join(',') }),
+    fb(`${id}/comments`, { filter: 'stream', order: 'reverse_chronological', limit: '100', summary: 'true', fields: 'id,message,created_time,from{name},like_count,comment_count,parent{id}' }),
+  ])
+  const reacciones = Object.fromEntries(TIPOS.map(t => [`reaction_${NOMBRE_TIPO[t] || t}`, p[`r_${t}`]?.summary?.total_count || 0]))
+  const comentarios = (coms.data || []).map(c => ({
+    id: c.id, autor: c.from?.name || 'Usuario de Facebook', texto: c.message || '', fecha: c.created_time,
+    likes: c.like_count || 0, respuestas: c.comment_count || 0, es_respuesta: !!c.parent,
+  }))
+  return {
+    info,
+    cifras: {
+      reproducciones: null, repeticiones: null, promedio: null, tiempoTotal: null,
+      reacciones: p.reactions?.summary?.total_count || 0,
+      comentarios: coms.summary?.total_count ?? comentarios.length,
+      compartidos: p.shares?.count || 0,
+    },
+    reacciones,
+    retencion: [],
+    comentarios,
+    comentariosVisibles: coms.summary?.total_count ?? comentarios.length,
+  }
+}
+
 export async function datosFacebook(id) {
+  if (esPublicacion(id)) return datosPublicacion(id)
   const [info, ins, coms] = await Promise.all([
     infoFacebook(id),
     fb(`${id}/video_insights`).catch(() => ({ data: [] })),
     fb(`${id}/comments`, { filter: 'stream', order: 'reverse_chronological', limit: '100', summary: 'true', fields: 'id,message,created_time,from{name},like_count,comment_count,parent{id}' }),
   ])
+  // Contadores en vivo de la publicación (las estadísticas de video llegan con retraso)
+  const vivo = info.postId ? await fb(info.postId, { fields: 'shares,reactions.summary(true).limit(0),comments.summary(true).limit(0)' }).catch(() => null) : null
   const m = Object.fromEntries(ins.data.map(x => [x.name, x.values?.[0]?.value]))
   const acciones = enMinusculas(m.post_video_social_actions ?? m.total_video_stories_by_action_type)
   const reacciones = enMinusculas(m.post_video_likes_by_reaction_type ?? m.total_video_reactions_by_type_total)
@@ -109,9 +152,9 @@ export async function datosFacebook(id) {
       repeticiones: m.fb_reels_replay_count ?? null,
       promedio: (m.post_video_avg_time_watched ?? m.total_video_avg_time_watched ?? 0) / 1000 || null,
       tiempoTotal: (m.post_video_view_time ?? m.total_video_view_total_time ?? 0) / 1000 || null,
-      reacciones: Object.values(reacciones).reduce((a, b) => a + b, 0),
-      comentarios: acciones.comment ?? coms.summary?.total_count ?? comentarios.length,
-      compartidos: acciones.share ?? null,
+      reacciones: vivo?.reactions?.summary?.total_count ?? Object.values(reacciones).reduce((a, b) => a + b, 0),
+      comentarios: Math.max(vivo?.comments?.summary?.total_count ?? 0, acciones.comment ?? 0, coms.summary?.total_count ?? comentarios.length),
+      compartidos: vivo?.shares?.count ?? acciones.share ?? null,
       seguidores: m.post_video_followers ?? null,
     },
     reacciones,
@@ -228,7 +271,7 @@ export default async function handler(req, res) {
         if (!pubId) return responder(res, 400, { mensaje: 'No reconocí ese link de Facebook. Abre el reel o video y usa «Copiar enlace».' })
       }
       if (!['facebook', 'youtube'].includes(red)) return responder(res, 400, { mensaje: 'Red no válida.' })
-      const info = red === 'facebook' ? await infoFacebook(pubId) : (await infoYoutube(pubId)).info
+      const info = red === 'facebook' ? await (esPublicacion(pubId) ? infoPublicacion(pubId) : infoFacebook(pubId)) : (await infoYoutube(pubId)).info
       const { data, error } = await db.from('pautas').upsert({
         red, pub_id: pubId, url: info.url, titulo: info.titulo, imagen: info.imagen, publicado: info.publicado, creado_por: quien.user.id,
       }, { onConflict: 'red,pub_id' }).select('id, red, pub_id, url, titulo, imagen, publicado, created_at').single()
