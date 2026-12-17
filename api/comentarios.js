@@ -113,6 +113,88 @@ export async function comentariosYoutube() {
   return { filas, estadisticas: canal.statistics }
 }
 
+// ─── Facebook ────────────────────────────────────────────────────────────────
+// Token permanente de la página (FACEBOOK_PAGE_TOKEN) y su id (FACEBOOK_PAGE_ID)
+const FB = 'https://graph.facebook.com/v21.0/'
+const FB_MAX_PAGINAS = 10 // 50 publicaciones por página → últimas 500 publicaciones
+
+const fb = async url => {
+  const r = await fetch(url)
+  const json = await r.json()
+  if (json.error) throw new Error(`Facebook: ${json.error.message}`)
+  return json
+}
+
+// Título corto a partir del texto de la publicación (la primera línea)
+const tituloFb = m => {
+  const linea = (m || '').split('\n').map(s => s.trim()).find(Boolean) || 'Publicación'
+  return linea.length > 120 ? `${linea.slice(0, 117)}…` : linea
+}
+
+export async function comentariosFacebook() {
+  const pagina = process.env.FACEBOOK_PAGE_ID
+  const token = process.env.FACEBOOK_PAGE_TOKEN
+  const campos = 'id,message,created_time,permalink_url,full_picture,'
+    + 'comments.filter(stream).limit(100).summary(true){id,message,created_time,from{id,name},like_count,comment_count,parent{id}}'
+
+  const publicaciones = []
+  let siguiente = `${FB}${pagina}/posts?limit=50&fields=${encodeURIComponent(campos)}&access_token=${token}`
+  for (let i = 0; i < FB_MAX_PAGINAS && siguiente; i++) {
+    const r = await fb(siguiente)
+    publicaciones.push(...r.data)
+    siguiente = r.paging?.next
+  }
+
+  const filas = []
+  for (const p of publicaciones) {
+    // Si una publicación tiene más de 100 comentarios, se traen los demás
+    const comentarios = [...(p.comments?.data || [])]
+    let mas = p.comments?.paging?.next
+    while (mas) {
+      const r = await fb(mas)
+      comentarios.push(...r.data)
+      mas = r.paging?.next
+    }
+    for (const c of comentarios) {
+      filas.push({
+        id: `facebook:${c.id}`,
+        red: 'facebook',
+        publicacion_id: p.id,
+        publicacion_titulo: tituloFb(p.message),
+        publicacion_url: p.permalink_url || `https://www.facebook.com/${p.id}`,
+        publicacion_imagen: p.full_picture || null,
+        // Con la app en modo desarrollo Facebook puede ocultar el nombre
+        autor: c.from?.name || 'Usuario de Facebook',
+        texto: c.message || '',
+        fecha: c.created_time,
+        likes: c.like_count || 0,
+        respuestas: c.comment_count || 0,
+        es_respuesta: Boolean(c.parent),
+        del_canal: c.from?.id === pagina,
+        sincronizado_at: new Date().toISOString(),
+      })
+    }
+  }
+  const { followers_count: seguidores } = await fb(`${FB}${pagina}?fields=followers_count&access_token=${token}`)
+  return { filas, publicaciones: publicaciones.length, seguidores }
+}
+
+// Guarda en lotes; si aún no existe la columna publicacion_imagen (14_comentarios_imagen.sql), la omite
+async function guardar(db, filas) {
+  let sinImagen = false
+  for (let i = 0; i < filas.length; i += 500) {
+    let lote = filas.slice(i, i + 500)
+    if (sinImagen) lote = lote.map(({ publicacion_imagen, ...f }) => f)
+    let { error } = await db.from('comentarios').upsert(lote)
+    if (error && /publicacion_imagen/.test(error.message)) {
+      sinImagen = true
+      ;({ error } = await db.from('comentarios').upsert(lote.map(({ publicacion_imagen, ...f }) => f)))
+    }
+    if (error) throw new Error(/comentarios/.test(error.message) && /exist|find/.test(error.message)
+      ? 'Falta ejecutar supabase/11_comentarios.sql' : error.message)
+  }
+}
+
 export default async function handler(req, res) {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
   const llave = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -140,17 +222,25 @@ export default async function handler(req, res) {
   if (process.env.YOUTUBE_API_KEY) {
     try {
       const { filas, estadisticas } = await comentariosYoutube()
-      for (let i = 0; i < filas.length; i += 500) {
-        const { error } = await db.from('comentarios').upsert(filas.slice(i, i + 500))
-        if (error) throw new Error(/comentarios/.test(error.message) && /exist|find/.test(error.message)
-          ? 'Falta ejecutar supabase/11_comentarios.sql' : error.message)
-      }
+      await guardar(db, filas)
       resultado.redes.youtube = { comentarios: filas.length, suscriptores: Number(estadisticas.subscriberCount), vistas: Number(estadisticas.viewCount), videos: Number(estadisticas.videoCount) }
     } catch (e) {
       resultado.errores.push(e.message)
     }
   } else {
     resultado.errores.push('YouTube: falta YOUTUBE_API_KEY en el servidor')
+  }
+
+  if (process.env.FACEBOOK_PAGE_TOKEN && process.env.FACEBOOK_PAGE_ID) {
+    try {
+      const { filas, publicaciones, seguidores } = await comentariosFacebook()
+      await guardar(db, filas)
+      resultado.redes.facebook = { comentarios: filas.length, publicaciones, seguidores }
+    } catch (e) {
+      resultado.errores.push(e.message)
+    }
+  } else {
+    resultado.errores.push('Facebook: falta FACEBOOK_PAGE_TOKEN o FACEBOOK_PAGE_ID en el servidor')
   }
   return responder(res, resultado.errores.length && !Object.keys(resultado.redes).length ? 500 : 200, resultado)
 }

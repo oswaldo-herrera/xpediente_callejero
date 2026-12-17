@@ -7,7 +7,7 @@ import { RankBars } from '../components/Charts'
 // Redes del reporte; las que aún no están conectadas aparecen como "pronto"
 const REDES = [
   { id: 'youtube', label: 'YouTube' },
-  { id: 'facebook', label: 'Facebook', pronto: true },
+  { id: 'facebook', label: 'Facebook' },
   { id: 'instagram', label: 'Instagram', pronto: true },
   { id: 'tiktok', label: 'TikTok', pronto: true },
   { id: 'x', label: 'X', pronto: true },
@@ -15,7 +15,11 @@ const REDES = [
 const nombreRed = id => REDES.find(r => r.id === id)?.label || id
 
 // Miniatura de la publicación comentada
-const miniatura = c => c.red === 'youtube' && c.publicacion_id ? `https://i.ytimg.com/vi/${c.publicacion_id}/mqdefault.jpg` : null
+const miniatura = c => c.publicacion_imagen
+  || (c.red === 'youtube' && c.publicacion_id ? `https://i.ytimg.com/vi/${c.publicacion_id}/mqdefault.jpg` : null)
+
+// Facebook oculta el nombre mientras la app está en modo desarrollo
+const AUTOR_OCULTO = 'Usuario de Facebook'
 
 const PERIODOS = [
   { id: '7', label: '7 días' },
@@ -164,7 +168,7 @@ export default function ComentariosModule() {
     const zonas = new Map()
     const autores = new Set()
     for (const c of lista) {
-      autores.add(c.autor)
+      if (c.autor !== AUTOR_OCULTO) autores.add(`${c.red}:${c.autor}`)
       const p = porPub.get(c.publicacion_id) || { name: c.publicacion_titulo, url: c.publicacion_url, red: c.red, n: 0 }
       p.n++
       porPub.set(c.publicacion_id, p)
@@ -251,7 +255,7 @@ export default function ComentariosModule() {
         <>
           <div className="cal-stats com-stats">
             <div className="cal-stat"><strong>{reporte.total}</strong> comentarios</div>
-            <div className="cal-stat"><strong>{reporte.personas}</strong> personas distintas</div>
+            <div className="cal-stat" title="Solo cuenta a quienes tienen nombre visible (Facebook oculta los nombres por ahora)"><strong>{reporte.personas}</strong> personas distintas</div>
             <div className="cal-stat"><strong>{reporte.publicaciones}</strong> publicaciones comentadas</div>
             <div className="cal-stat"><strong>{reporte.respuestasNuestras}</strong> respuestas nuestras</div>
           </div>
