@@ -12,7 +12,7 @@ import { createClient } from '@supabase/supabase-js'
 const ROLES = ['admin', 'periodista', 'ninguno']
 const MIN_PASSWORD = 8
 // Igual que src/admin/permisos.js
-const MODULOS = ['monitoreo', 'comentarios', 'noticias', 'videos', 'expedientes', 'calendario', 'denuncias']
+const MODULOS = ['monitoreo', 'comentarios', 'noticias', 'videos', 'expedientes', 'calendario', 'denuncias', 'pautas']
 const limpiarModulos = m => Array.isArray(m) ? [...new Set(m.filter(x => MODULOS.includes(x)))] : null
 
 const responder = (res, status, data) => {

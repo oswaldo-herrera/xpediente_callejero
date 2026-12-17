@@ -13,6 +13,7 @@ import MonitoreoModule from './MonitoreoModule'
 import UsuariosModule from './UsuariosModule'
 import ComentariosModule from './ComentariosModule'
 import DenunciasModule from './DenunciasModule'
+import PautasModule from './PautasModule'
 import { MODULOS_BASE } from './permisos'
 
 // ─── Sesión ──────────────────────────────────────────────────────────────────
@@ -143,6 +144,7 @@ const MODULES = [
   { to: 'expedientes', label: 'Expedientes', icon: 'folder', element: <ExpedientesModule /> },
   { to: 'monitoreo', label: 'Monitoreo', icon: 'search' },
   { to: 'comentarios', label: 'Comentarios', icon: 'quote', element: <ComentariosModule /> },
+  { to: 'pautas', label: 'Pautas', icon: 'coin', element: <PautasModule /> },
   { to: 'calendario', label: 'Calendario', icon: 'clock', element: <CalendarModule /> },
   { to: 'denuncias', label: 'Denuncias', icon: 'megaphone', element: <DenunciasModule /> },
   { to: 'usuarios', label: 'Usuarios', icon: 'users', element: <UsuariosModule /> },

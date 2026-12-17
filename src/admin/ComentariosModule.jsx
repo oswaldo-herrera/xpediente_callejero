@@ -66,44 +66,69 @@ const exportarCsv = (filas, periodo) => {
   URL.revokeObjectURL(a.href)
 }
 
-const METRICAS = [
-  { id: 'vistas', label: 'Vistas' },
-  { id: 'likes', label: 'Me gusta' },
-  { id: 'comentarios', label: 'Comentarios' },
-]
+// Quien no es personaje (la reportera) se muestra aparte, fuera del ranking
+const APARTE = ['lizzet']
+
+// Cómo se mide cada red en el ranking de personajes
+const RANKING = {
+  youtube: {
+    titulo: 'Personajes más seguidos en YouTube',
+    nota: 'Suma de todos los videos de cada personaje (notas con link de YouTube), desde su publicación.',
+    cargando: 'Consultando YouTube…',
+    metricas: [{ id: 'vistas', label: 'Vistas' }, { id: 'likes', label: 'Me gusta' }, { id: 'comentarios', label: 'Comentarios' }],
+    cantidad: f => `${f.videos} ${f.videos === 1 ? 'video' : 'videos'}`,
+    extra: f => `${num(f.vistas)} vistas · ${num(f.likes)} me gusta · ${num(f.comentarios)} coment.`,
+  },
+  facebook: {
+    titulo: 'Personajes que más llaman la atención en Facebook',
+    nota: 'Suma de las publicaciones de la página donde aparece cada personaje (por su hashtag o el de su sección).',
+    cargando: 'Consultando Facebook…',
+    metricas: [{ id: 'comentarios', label: 'Comentarios' }, { id: 'reacciones', label: 'Reacciones' }, { id: 'compartidos', label: 'Compartidos' }],
+    cantidad: f => `${f.publicaciones} ${f.publicaciones === 1 ? 'publicación' : 'publicaciones'}`,
+    extra: f => `${num(f.comentarios)} coment. · ${num(f.reacciones)} reacciones · ${num(f.compartidos)} compartidos`,
+  },
+}
 const num = n => n.toLocaleString('es-MX')
 
-// Ranking de personajes según sus videos de YouTube (totales acumulados)
-function RankingPersonajes({ datos, error }) {
-  const [metrica, setMetrica] = useState('vistas')
-  const filas = [...(datos || [])].sort((a, b) => b[metrica] - a[metrica] || b.vistas - a.vistas)
+// Ranking de personajes de una red (totales acumulados)
+function RankingPersonajes({ red, datos, error, sinPersonaje }) {
+  const cfg = RANKING[red]
+  const [metrica, setMetrica] = useState(cfg.metricas[0].id)
+  const principal = cfg.metricas[0].id
+  const ordenadas = [...(datos || [])].sort((a, b) => b[metrica] - a[metrica] || b[principal] - a[principal])
+  // La reportera va aparte: el ranking es solo de personajes
+  const aparte = ordenadas.filter(f => APARTE.includes(f.personaje))
+  const filas = ordenadas.filter(f => !APARTE.includes(f.personaje))
   const max = Math.max(1, ...filas.map(f => f[metrica]))
+  const fila = (f, i) => {
+    const p = PERSONAJES[f.personaje]
+    const sola = i == null
+    return (
+      <li key={f.personaje} className={`com-rank-row${sola ? ' com-rank-row--aparte' : ''}`}>
+        {sola ? <span className="com-rank-tag">Periodista</span> : <span className={`rank-num${i < 3 ? ' rank-num--top' : ''}`}>{i + 1}</span>}
+        {p?.img ? <img className="com-rank-img" src={p.img} alt="" style={{ objectPosition: p.pos || 'center top' }} /> : <span className="com-rank-img" />}
+        <span className="com-rank-nombre">
+          <strong>{p?.name || f.personaje}</strong>
+          <em>{cfg.cantidad(f)}</em>
+        </span>
+        {!sola && <span className="rank-track"><span className="rank-bar" style={{ width: `${(f[metrica] / max) * 100}%` }} /></span>}
+        <span className="com-rank-val">{num(f[metrica])}</span>
+        <span className="com-rank-extra">{cfg.extra(f)}</span>
+      </li>
+    )
+  }
   return (
     <section className="adm-panel com-full">
       <div className="com-rank-head">
-        <h2 className="adm-h2"><Icon name="users" size={18} /> Personajes más seguidos en YouTube</h2>
-        <span className="com-no-print"><Tabs id="commetrica" small items={METRICAS} value={metrica} onChange={setMetrica} /></span>
+        <h2 className="adm-h2"><Icon name="users" size={18} /> {cfg.titulo}</h2>
+        <span className="com-no-print"><Tabs id={`commetrica-${red}`} small items={cfg.metricas} value={metrica} onChange={setMetrica} /></span>
       </div>
-      <p className="adm-stats">Suma de todos los videos de cada personaje (notas con link de YouTube), desde su publicación.</p>
-      {error ? <p className="adm-error">{error}</p> : !datos ? <p className="adm-muted">Consultando YouTube…</p> : (
-        <ol className="com-rank">
-          {filas.map((f, i) => {
-            const p = PERSONAJES[f.personaje]
-            return (
-              <li key={f.personaje} className="com-rank-row">
-                <span className={`rank-num${i < 3 ? ' rank-num--top' : ''}`}>{i + 1}</span>
-                {p?.img ? <img className="com-rank-img" src={p.img} alt="" style={{ objectPosition: p.pos || 'center top' }} /> : <span className="com-rank-img" />}
-                <span className="com-rank-nombre">
-                  <strong>{p?.name || f.personaje}</strong>
-                  <em>{f.videos} {f.videos === 1 ? 'video' : 'videos'}</em>
-                </span>
-                <span className="rank-track"><span className="rank-bar" style={{ width: `${(f[metrica] / max) * 100}%` }} /></span>
-                <span className="com-rank-val">{num(f[metrica])}</span>
-                <span className="com-rank-extra">{num(f.vistas)} vistas · {num(f.likes)} me gusta · {num(f.comentarios)} coment.</span>
-              </li>
-            )
-          })}
-        </ol>
+      <p className="adm-stats">{cfg.nota}{sinPersonaje ? ` ${sinPersonaje} publicaciones no tienen hashtag de personaje y no se cuentan.` : ''}</p>
+      {error ? <p className="adm-error">{error}</p> : !datos ? <p className="adm-muted">{cfg.cargando}</p> : (
+        <>
+          {aparte.length > 0 && <ul className="com-rank com-rank--aparte">{aparte.map(f => fila(f))}</ul>}
+          <ol className="com-rank">{filas.map(fila)}</ol>
+        </>
       )}
     </section>
   )
@@ -120,9 +145,12 @@ export default function ComentariosModule() {
   const [texto, setTexto] = useState('')
   const [personajes, setPersonajes] = useState(null)
   const [errorPersonajes, setErrorPersonajes] = useState('')
+  const [personajesFb, setPersonajesFb] = useState(null)
+  const [errorPersonajesFb, setErrorPersonajesFb] = useState('')
 
   const cargarPersonajes = useCallback(() => {
     api({ accion: 'personajes' }).then(r => setPersonajes(r.personajes)).catch(e => setErrorPersonajes(e.message))
+    api({ accion: 'personajes', red: 'facebook' }).then(r => setPersonajesFb(r)).catch(e => setErrorPersonajesFb(e.message))
   }, [])
   useEffect(() => { cargarPersonajes() }, [cargarPersonajes])
 
@@ -260,7 +288,8 @@ export default function ComentariosModule() {
             <div className="cal-stat"><strong>{reporte.respuestasNuestras}</strong> respuestas nuestras</div>
           </div>
 
-          {(red === 'todas' || red === 'youtube') && <div className="com-grid com-grid--solo"><RankingPersonajes datos={personajes} error={errorPersonajes} /></div>}
+          {(red === 'todas' || red === 'youtube') && <div className="com-grid com-grid--solo"><RankingPersonajes red="youtube" datos={personajes} error={errorPersonajes} /></div>}
+          {(red === 'todas' || red === 'facebook') && <div className="com-grid com-grid--solo"><RankingPersonajes red="facebook" datos={personajesFb?.personajes} sinPersonaje={personajesFb?.sinPersonaje} error={errorPersonajesFb} /></div>}
 
           {reporte.total === 0 ? (
             <section className="adm-panel"><p className="adm-muted">No hay comentarios en este periodo. Prueba con más días.</p></section>

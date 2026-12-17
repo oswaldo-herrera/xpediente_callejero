@@ -179,6 +179,76 @@ export async function comentariosFacebook() {
   return { filas, publicaciones: publicaciones.length, seguidores }
 }
 
+// Hashtags que identifican a cada personaje en Facebook: su nombre o el nombre de su
+// sección (sin espacios ni acentos). Igual que las claves de PERSONAJES en src/data.js.
+const HASHTAGS_PERSONAJE = {
+  narizio: ['narizio', 'nariziolfario', 'nariziolfarió'],
+  lizzet: ['lizzet', 'lizzetarriaga'],
+  rolando: ['elrolando', 'rolando', 'dandoelrol'],
+  donaPelos: ['donapelos', 'lavozdelabanqueta'],
+  chicharo: ['elchicharo', 'chicharo', 'loquenotecontaron'],
+  pancracio: ['pancracio', 'pancraciomigajon', 'conlasmanosenlamasa'],
+  laMari: ['lamari', 'sobrelamesa'],
+  misteriozo: ['misteriozo', 'elojoquetodolove'],
+  elPoli: ['elpoli', 'lacuentapendiente'],
+  elVrayan: ['elvrayan', 'vrayan', 'checatesta'],
+  yakazi: ['yakazi', 'yamerito'],
+  veranito: ['veranito', 'veranita'],
+  betoBarrigol: ['betobarrigol'],
+  dulceVictoria: ['dulcevictoria'],
+}
+const normFb = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+const DUENO_HASHTAG = new Map(Object.entries(HASHTAGS_PERSONAJE).flatMap(([k, tags]) => tags.map(t => [normFb(t), k])))
+const palabrasFb = t => new Set(normFb(t).split(/[^a-z0-9ñ]+/).filter(w => w.length >= 4))
+
+// De quién es una publicación: primero por hashtag; si no tiene, por parecido con el
+// título de una nota del panel (que sí guarda su personaje)
+const personajeDe = (mensaje, notas) => {
+  for (const h of (mensaje || '').match(/#[\p{L}\p{N}_]+/gu) || []) {
+    const k = DUENO_HASHTAG.get(normFb(h.slice(1)))
+    if (k) return k
+  }
+  const p = palabrasFb(tituloFb(mensaje))
+  if (p.size < 3) return null
+  let mejor = null, puntos = 0
+  for (const n of notas) {
+    let comun = 0
+    for (const w of n.palabras) if (p.has(w)) comun++
+    const s = comun / Math.min(p.size, n.palabras.size || 1)
+    if (s > puntos) { puntos = s; mejor = n.personaje }
+  }
+  return puntos >= 0.6 ? mejor : null
+}
+
+// Ranking de personajes en Facebook: suma comentarios, reacciones y compartidos
+export async function personajesFacebook(db) {
+  const pagina = process.env.FACEBOOK_PAGE_ID
+  const token = process.env.FACEBOOK_PAGE_TOKEN
+  const { data: notasDb, error } = await db.from('noticias').select('personaje, title')
+  if (error) throw new Error(error.message)
+  const notas = notasDb.map(n => ({ personaje: n.personaje, palabras: palabrasFb(n.title) }))
+
+  const campos = 'message,comments.summary(true).limit(0),reactions.summary(true).limit(0),shares'
+  const porPersonaje = new Map()
+  let sinPersonaje = 0
+  let siguiente = `${FB}${pagina}/posts?limit=100&fields=${encodeURIComponent(campos)}&access_token=${token}`
+  for (let i = 0; i < 5 && siguiente; i++) {
+    const r = await fb(siguiente)
+    for (const p of r.data) {
+      const clave = personajeDe(p.message, notas)
+      if (!clave) { sinPersonaje++; continue }
+      const x = porPersonaje.get(clave) || { personaje: clave, publicaciones: 0, comentarios: 0, reacciones: 0, compartidos: 0 }
+      x.publicaciones++
+      x.comentarios += p.comments?.summary?.total_count || 0
+      x.reacciones += p.reactions?.summary?.total_count || 0
+      x.compartidos += p.shares?.count || 0
+      porPersonaje.set(clave, x)
+    }
+    siguiente = r.paging?.next
+  }
+  return { personajes: [...porPersonaje.values()].sort((a, b) => b.comentarios - a.comentarios), sinPersonaje }
+}
+
 // Guarda en lotes; si aún no existe la columna publicacion_imagen (14_comentarios_imagen.sql), la omite
 async function guardar(db, filas) {
   let sinImagen = false
@@ -212,6 +282,11 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return responder(res, 405, { mensaje: 'Método no permitido.' })
 
   const body = await leerJson(req)
+  if (body.accion === 'personajes' && body.red === 'facebook') {
+    if (!process.env.FACEBOOK_PAGE_TOKEN) return responder(res, 500, { mensaje: 'Falta FACEBOOK_PAGE_TOKEN en el servidor.' })
+    try { return responder(res, 200, await personajesFacebook(db)) }
+    catch (e) { return responder(res, 500, { mensaje: e.message }) }
+  }
   if (body.accion === 'personajes') {
     if (!process.env.YOUTUBE_API_KEY) return responder(res, 500, { mensaje: 'Falta YOUTUBE_API_KEY en el servidor.' })
     try { return responder(res, 200, { personajes: await personajesYoutube(db) }) }
